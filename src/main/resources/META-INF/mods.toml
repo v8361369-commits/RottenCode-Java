@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[36,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="rottencode"
+version="15.0.0"
+displayName="Rotten Code [0.0.14a]"
+authors="RottenDev"
+description='''
+ERR_HEAP_CORRUPTION: Legacy build 0.0.14a memory leak detected.
+'''
+
+[[dependencies.rottencode]]
+    modId="forge"
+    mandatory=true
+    versionRange="[36,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.rottencode]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.16.5,1.17)"
+    ordering="NONE"
+    side="BOTH"
