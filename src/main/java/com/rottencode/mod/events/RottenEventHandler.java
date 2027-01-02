@@ -1,7 +1,6 @@
 package com.rottencode.mod.events;
 
 import com.rottencode.mod.data.RottenWorldData;
-import com.rottencode.mod.dimension.PocketDimensionManager;
 import com.rottencode.mod.entity.Entity0x00Blk;
 import com.rottencode.mod.registry.ModEntities;
 import net.minecraft.block.*;
@@ -15,6 +14,7 @@ import net.minecraft.potion.EffectInstance;
 import net.minecraft.potion.Effects;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.ChestTileEntity;
+import net.minecraft.tileentity.SignTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.*;
 import net.minecraft.util.math.AxisAlignedBB;
@@ -29,7 +29,6 @@ import net.minecraft.world.server.ServerWorld;
 import net.minecraft.world.storage.ServerWorldInfo;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.entity.player.PlayerSleepInBedEvent;
 import net.minecraftforge.event.world.BlockEvent;
@@ -65,7 +64,6 @@ public class RottenEventHandler {
         if (e.phase != TickEvent.Phase.END || !(e.player instanceof ServerPlayerEntity)) return;
         ServerPlayerEntity p = (ServerPlayerEntity) e.player;
         ServerWorld w = p.getLevel();
-        PocketDimensionManager.tickPlayer(p);
 
         Long freezeEnd = FROZEN_PLAYERS.get(p.getUUID());
         if (freezeEnd != null) {
@@ -90,11 +88,6 @@ public class RottenEventHandler {
             }
         }
     }
-  @SubscribeEvent
-    public void onLogout(PlayerEvent.PlayerLoggedOutEvent e) {
-        PocketDimensionManager.cleanupPlayer(e.getPlayer().getUUID());
-    }
-
     @SubscribeEvent
     public void onPlayerDeath(LivingDeathEvent e) {
         if (!(e.getEntityLiving() instanceof ServerPlayerEntity)) return;
@@ -172,7 +165,6 @@ public class RottenEventHandler {
             later(20, () -> { p.stopSleepInBed(true, true); triggerNamedEvent(p, RNG.nextBoolean() ? "blackShadowStatue" : "caveScreamVoid"); });
         }
     }
-
     public static void forceBlkJoinAndSpawn(ServerPlayerEntity p) {
         ServerWorld w = p.getLevel();
         RottenWorldData data = RottenWorldData.get(w);
@@ -193,9 +185,10 @@ public class RottenEventHandler {
         Entity0x00Blk blk = ModEntities.ENTITY_0X00_BLK.get().create(w);
         if (blk != null) { blk.phase = phase; blk.moveTo(sx + 0.5, sy, sz + 0.5, 0F, 0F); w.addFreshEntity(blk); }
     }
-  private static void triggerRandomStrong(ServerPlayerEntity p) {
+
+    private static void triggerRandomStrong(ServerPlayerEntity p) {
         String[] strong = { "caveScreamVoid", "darkStalkerClone", "worldChunkScar", "blackShadowStatue",
-            "distantWatcher", "pocketDimensionTrap", "voidLimboTrap", "nullPointerKick",
+            "distantWatcher", "voidLimboTrap", "nullPointerKick",
             "panicFreeze", "inventoryWipe7s", "chunkRevert", "phantomHouseCut" };
         triggerNamedEvent(p, strong[RNG.nextInt(strong.length)]);
     }
@@ -251,17 +244,25 @@ public class RottenEventHandler {
                 long mins = data.totalTicks / 1200L;
                 spawnBlkNear(p, mins >= 12 ? 2 : 1, mins >= 12 ? 12.0 : 25.0);
                 return true;
-            case "pocketDimensionTrap":
-                return PocketDimensionManager.enterRandomPocket(p);
             case "voidLimboTrap":
                 ServerWorld nether = p.getServer().getLevel(World.NETHER);
                 double rx = p.getX(), ry = p.getY(), rz = p.getZ();
                 RegistryKey<World> rdim = w.dimension();
-                p.teleportTo(nether, (RNG.nextInt(200) - 100) * 16 + 0.5, 128.0, (RNG.nextInt(200) - 100) * 16 + 0.5, 0F, 0F);
+                double lx = (RNG.nextInt(200) - 100) * 16 + 0.5, lz = (RNG.nextInt(200) - 100) * 16 + 0.5;
+                p.teleportTo(nether, lx, 128.0, lz, 0F, 0F);
                 p.sendMessage(new StringTextComponent("SaveThread: trapped in LIMBO [Y=128]").withStyle(TextFormatting.DARK_RED), p.getUUID());
-                later(200, () -> { if (p.isAlive()) p.teleportTo(p.getServer().getLevel(rdim), rx, ry, rz, p.yRot, p.xRot); });
+                Entity0x00Blk limboBlk = ModEntities.ENTITY_0X00_BLK.get().create(nether);
+                if (limboBlk != null) {
+                    limboBlk.phase = 2;
+                    limboBlk.moveTo(lx, 128.0, lz + 12.0, 0F, 0F);
+                    nether.addFreshEntity(limboBlk);
+                }
+                later(200, () -> {
+                    if (limboBlk != null && limboBlk.isAlive()) limboBlk.remove();
+                    if (p.isAlive()) p.teleportTo(p.getServer().getLevel(rdim), rx, ry, rz, p.yRot, p.xRot);
+                });
                 return true;
-            case "nullPointerKick":
+                case "nullPointerKick":
                 p.connection.disconnect(new StringTextComponent("java.lang.NullPointerException: SaveThread.tickWorld(0x00000000)\nBuild 0.0.14a"));
                 return true;
             case "panicFreeze":
@@ -304,7 +305,7 @@ public class RottenEventHandler {
             case "smartSign":
                 Vector3d back = p.getLookAngle().normalize().scale(-2.0D);
                 BlockPos sp = new BlockPos(p.getX() + back.x, p.getY(), p.getZ() + back.z);
-                if (w.isEmptyBlock(sp)) PocketDimensionManager.placeSign(w, sp, (int) ((p.yRot + 180F) / 22.5F) & 15, "", "0x00_BLK", "REF_VIOLATION", "");
+                if (w.isEmptyBlock(sp)) placeSign(w, sp, (int) ((p.yRot + 180F) / 22.5F) & 15, "", "0x00_BLK", "REF_VIOLATION", "");
                 return true;
             case "ghostCreeperBlast":
                 p.playNotifySound(SoundEvents.CREEPER_PRIMED, SoundCategory.HOSTILE, 1.0F, 0.8F);
@@ -386,6 +387,16 @@ public class RottenEventHandler {
                 return true;
         }
         return false;
+    }
+
+    private static void placeSign(ServerWorld w, BlockPos pos, int rot, String... lines) {
+        w.setBlock(pos, Blocks.OAK_SIGN.defaultBlockState().setValue(StandingSignBlock.ROTATION, rot), 3);
+        TileEntity te = w.getBlockEntity(pos);
+        if (te instanceof SignTileEntity) {
+            SignTileEntity sign = (SignTileEntity) te;
+            for (int i = 0; i < 4 && i < lines.length; i++) sign.setMessage(i, new StringTextComponent(lines[i]));
+            sign.setChanged();
+        }
     }
 
     private static void extinguishTorches(ServerWorld w, BlockPos c, int r) {
